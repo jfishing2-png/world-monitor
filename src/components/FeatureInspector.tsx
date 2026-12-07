@@ -8,7 +8,13 @@ import {
   useVerifiedWikipediaUrl,
   type CountryWikipediaIndex,
 } from '../data/wikipedia';
-import { formatElevation, formatLatLon, formatPopulation } from '../globe/geoMath';
+import { SEVERITY_COLORS } from '../types/worldEvent';
+import {
+  formatElevation,
+  formatLatLon,
+  formatPopulation,
+  formatRelativeTime,
+} from '../globe/geoMath';
 
 interface FeatureInspectorProps {
   hoveredCountry: CountryProperties | null;
@@ -270,13 +276,34 @@ export function FeatureInspector({
     );
   }
 
-  // WorldEvent inspector (Step 2 ready)
+  // WorldEvent inspector
   const ev = active.data;
+  const sevColor = SEVERITY_COLORS[ev.severity] ?? '#38bdf8';
+  const relTime = formatRelativeTime(ev.timestamp);
   return (
     <div className="inspector-card inspector-card-wide" role="status" aria-live="polite">
       <div className="inspector-card-head">
-        <span className="inspector-tag tag-chokepoint">{ev.severity.toUpperCase()}</span>
-        <span className="inspector-card-title">{ev.title}</span>
+        <span
+          className="inspector-tag inspector-tag-event"
+          style={{ color: sevColor, backgroundColor: `${sevColor}26` }}
+        >
+          {ev.severity.toUpperCase()}
+        </span>
+        {ev.link ? (
+          <a
+            id="inspector-event-link"
+            href={ev.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inspector-card-title inspector-wiki-link"
+            title={`Open article on ${ev.source}`}
+          >
+            <span>{ev.title}</span>
+            <ExternalLink size={11} className="wiki-link-icon" aria-hidden="true" />
+          </a>
+        ) : (
+          <span className="inspector-card-title">{ev.title}</span>
+        )}
         {isPinned && (
           <button
             id="btn-close-inspector"
@@ -290,11 +317,19 @@ export function FeatureInspector({
         )}
       </div>
       <div className="inspector-card-meta">
-        <span>{ev.category}</span>
-        <span className="inspector-sep">·</span>
         <span>{ev.source}</span>
         <span className="inspector-sep">·</span>
-        <span className="inspector-mono">{ev.timestamp}</span>
+        <span>{ev.category}</span>
+        {ev.placeName && (
+          <>
+            <span className="inspector-sep">·</span>
+            <span>{ev.placeName}</span>
+          </>
+        )}
+        <span className="inspector-sep">·</span>
+        <span className="inspector-mono" title={ev.timestamp}>
+          {relTime || ev.timestamp}
+        </span>
       </div>
     </div>
   );

@@ -14,11 +14,119 @@ import type {
   SelectedFeature,
 } from './types/geo';
 import { DEFAULT_LAYERS, type LayerId, type LayerVisibility } from './types/layers';
-import type { WorldEvent } from './types/worldEvent';
+import type { EventSeverity, WorldEvent } from './types/worldEvent';
 
-// Reserved empty events array for Step 2 (live breaking-news stream).
-const EMPTY_EVENTS: WorldEvent[] = [];
 const MOBILE_BREAKPOINT_PX = 820;
+const EVENTS_POLL_INTERVAL_MS = 60_000;
+const VALID_SEVERITIES: ReadonlySet<EventSeverity> = new Set([
+  'low',
+  'medium',
+  'high',
+  'critical',
+]);
+
+function parseEventsPayload(raw: unknown): WorldEvent[] | null {
+  if (!Array.isArray(raw)) return null;
+
+  const valid: WorldEvent[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+    const timestamp = typeof obj.timestamp === 'string' ? obj.timestamp.trim() : '';
+    const lat = obj.lat;
+    const lon = obj.lon;
+
+    if (
+      !id ||
+      !title ||
+      !timestamp ||
+      typeof lat !== 'number' ||
+      typeof lon !== 'number' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      continue;
+    }
+
+    const rawSev =
+      typeof obj.severity === 'string'
+        ? (obj.severity.trim().toLowerCase() as EventSeverity)
+        : 'low';
+    const severity: EventSeverity = VALID_SEVERITIES.has(rawSev) ? rawSev : 'low';
+
+    const category =
+      typeof obj.category === 'string' && obj.category.trim().length > 0
+        ? obj.category.trim()
+        : 'other';
+
+    const source =
+      typeof obj.source === 'string' && obj.source.trim().length > 0
+        ? obj.source.trim()
+        : 'Unknown';
+
+    const link =
+      typeof obj.link === 'string' && /^https?:\/\//i.test(obj.link.trim())
+        ? obj.link.trim()
+        : undefined;
+
+    const placeName =
+      typeof obj.placeName === 'string' && obj.placeName.trim().length > 0
+        ? obj.placeName.trim()
+        : undefined;
+
+    const precision =
+      typeof obj.precision === 'string' && obj.precision.trim().length > 0
+        ? obj.precision.trim()
+        : undefined;
+
+    valid.push({
+      id,
+      lat,
+      lon,
+      title,
+      category,
+      severity,
+      timestamp,
+      source,
+      ...(link !== undefined ? { link } : {}),
+      ...(placeName !== undefined ? { placeName } : {}),
+      ...(precision !== undefined ? { precision } : {}),
+    });
+  }
+
+  return valid;
+}
+
+function areEventsEqual(a: WorldEvent[], b: WorldEvent[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id ||
+      x.lat !== y.lat ||
+      x.lon !== y.lon ||
+      x.title !== y.title ||
+      x.category !== y.category ||
+      x.severity !== y.severity ||
+      x.timestamp !== y.timestamp ||
+      x.source !== y.source ||
+      x.link !== y.link ||
+      x.placeName !== y.placeName ||
+      x.precision !== y.precision
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function getIsMobileViewport(): boolean {
   return typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT_PX;
@@ -48,8 +156,8 @@ export default function App() {
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [cameraAltitude, setCameraAltitude] = useState<number>(getDefaultAltitude);
 
-  // Future Step 2 events feed hooks directly into this array.
-  const events: WorldEvent[] = EMPTY_EVENTS;
+  const [events, setEvents] = useState<WorldEvent[]>([]);
+  const [eventsUpdatedAt, setEventsUpdatedAt] = useState<number | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`);
@@ -81,6 +189,54 @@ export default function App() {
       });
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let controller: AbortController | null = null;
+    const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+    const eventsUrl = `${base}/data/events.json`;
+
+    const fetchEvents = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const res = await fetch(eventsUrl, {
+          cache: 'no-cache',
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const contentType = res.headers.get('content-type') ?? '';
+        if (contentType.includes('text/html')) return;
+
+        const raw: unknown = await res.json();
+        const parsed = parseEventsPayload(raw);
+        if (!parsed || !active) return;
+
+        const lastMod = res.headers.get('last-modified');
+        const parsedMod = lastMod ? Date.parse(lastMod) : Number.NaN;
+        const updatedAt =
+          Number.isFinite(parsedMod) && parsedMod <= Date.now() + 60_000
+            ? parsedMod
+            : Date.now();
+
+        setEvents((prev) => (areEventsEqual(prev, parsed) ? prev : parsed));
+        setEventsUpdatedAt(updatedAt);
+      } catch {
+        // Keep last good events silently on network, abort, or parse failure
+      }
+    };
+
+    void fetchEvents();
+    const intervalId = window.setInterval(() => {
+      void fetchEvents();
+    }, EVENTS_POLL_INTERVAL_MS);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      controller?.abort();
     };
   }, []);
 
@@ -142,6 +298,23 @@ export default function App() {
 
       if (isMobile) {
         setLayersOpen(false);
+      }
+    },
+    [isMobile]
+  );
+
+  const handleSelectEvent = useCallback(
+    (event: WorldEvent) => {
+      setAutoRotate(false);
+      setSelectedFeature({ kind: 'event', data: event });
+      setCameraTarget({
+        lat: event.lat,
+        lng: event.lon,
+        altitude: event.precision === 'country' ? 1.35 : 0.9,
+        nonce: Date.now(),
+      });
+      if (isMobile) {
+        setFeedOpen(false);
       }
     },
     [isMobile]
@@ -217,9 +390,14 @@ export default function App() {
 
       <LiveFeedPanel
         events={events}
+        lastUpdatedAt={eventsUpdatedAt}
+        selectedEventId={
+          selectedFeature?.kind === 'event' ? selectedFeature.data.id : null
+        }
         isOpen={feedOpen}
         isMobile={isMobile}
         onToggleOpen={handleToggleFeedOpen}
+        onSelectEvent={handleSelectEvent}
       />
 
       {!hasOpenMobileSheet && (

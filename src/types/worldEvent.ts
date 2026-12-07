@@ -10,8 +10,8 @@ export type EventCategory =
   | 'other';
 
 /**
- * Core event model reserved for Step 2 (live breaking-news map & feed).
- * The globe's Events layer is already wired to render arrays of WorldEvent.
+ * Core event model for Step 2 (live breaking-news map & feed).
+ * The globe's Events layer renders arrays of WorldEvent.
  */
 export interface WorldEvent {
   id: string;
@@ -22,6 +22,9 @@ export interface WorldEvent {
   severity: EventSeverity;
   timestamp: string;
   source: string;
+  link?: string;
+  placeName?: string;
+  precision?: string;
 }
 
 export const SEVERITY_COLORS: Record<EventSeverity, string> = {

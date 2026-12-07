@@ -17,6 +17,12 @@ export interface ProjectedHitTarget {
   radius: number;
   priority: number;
   feature: SelectedFeature;
+  labelBox?: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  };
 }
 
 interface ProjectedPoint {
@@ -253,13 +259,14 @@ export function renderLabelsOverlay(
     const proj = projectToScreen(pre, camera, camPos, width, height);
     if (!proj.visible) continue;
 
-    hitTargets.push({
+    const hitTarget: ProjectedHitTarget = {
       x: proj.x,
       y: proj.y,
       radius: 14,
       priority: 100,
       feature: { kind: 'event', data: ev },
-    });
+    };
+    hitTargets.push(hitTarget);
 
     const font = '600 11px "Inter", system-ui, sans-serif';
     ctx.font = font;
@@ -269,6 +276,7 @@ export function renderLabelsOverlay(
     const ly = proj.y;
     const box: PlacedBox = { x1: lx - 4, y1: ly - 9, x2: lx + tw + 6, y2: ly + 9 };
     if (tryPlaceBox(placed, box)) {
+      hitTarget.labelBox = box;
       const color = SEVERITY_COLORS[ev.severity] ?? '#38bdf8';
       drawText(text, lx, ly, font, color, proj.alpha, 3.6);
     }
@@ -285,13 +293,14 @@ export function renderLabelsOverlay(
 
       const isActive = item.id === selectedId || item.id === hoveredId;
 
-      hitTargets.push({
+      const hitTarget: ProjectedHitTarget = {
         x: proj.x,
         y: proj.y,
         radius: 15,
         priority: 90,
         feature: { kind: 'chokepoint', data: item },
-      });
+      };
+      hitTargets.push(hitTarget);
 
       const label = item.shortName.toUpperCase();
       const tw = ctx.measureText(label).width;
@@ -310,6 +319,7 @@ export function renderLabelsOverlay(
 
       if (isActive || tryPlaceBox(placed, box)) {
         if (isActive) placed.push(box);
+        hitTarget.labelBox = box;
         ctx.save();
         ctx.globalAlpha = proj.alpha;
 
@@ -352,13 +362,14 @@ export function renderLabelsOverlay(
 
       const isActive = item.id === selectedId || item.id === hoveredId;
 
-      hitTargets.push({
+      const hitTarget: ProjectedHitTarget = {
         x: proj.x,
         y: proj.y,
         radius: 12,
         priority: 70,
         feature: { kind: 'peak', data: item },
-      });
+      };
+      hitTargets.push(hitTarget);
 
       // Progressive zoom fade by prominence rank
       let zoomAlpha = 1;
@@ -393,6 +404,7 @@ export function renderLabelsOverlay(
 
       if (isActive || tryPlaceBox(placed, box)) {
         if (isActive) placed.push(box);
+        if (alpha >= 0.2) hitTarget.labelBox = box;
         drawText(
           item.name,
           lx,
@@ -426,13 +438,14 @@ export function renderLabelsOverlay(
 
       const isActive = item.id === selectedId || item.id === hoveredId;
 
-      hitTargets.push({
+      const hitTarget: ProjectedHitTarget = {
         x: proj.x,
         y: proj.y,
         radius: 11,
         priority: 65,
         feature: { kind: 'city', data: item },
-      });
+      };
+      hitTargets.push(hitTarget);
 
       let zoomAlpha = 1;
       if (!isActive) {
@@ -465,6 +478,7 @@ export function renderLabelsOverlay(
 
       if (isActive || tryPlaceBox(placed, box)) {
         if (isActive) placed.push(box);
+        if (alpha >= 0.2) hitTarget.labelBox = box;
         drawText(
           item.name,
           lx,
@@ -495,13 +509,14 @@ export function renderLabelsOverlay(
 
       const isActive = item.id === selectedId || item.id === hoveredId;
 
-      hitTargets.push({
+      const hitTarget: ProjectedHitTarget = {
         x: proj.x,
         y: proj.y,
         radius: 9,
         priority: 50,
         feature: { kind: 'city', data: item },
-      });
+      };
+      hitTargets.push(hitTarget);
 
       let zoomAlpha = 1;
       if (!isActive) {
@@ -534,6 +549,7 @@ export function renderLabelsOverlay(
 
       if (isActive || tryPlaceBox(placed, box)) {
         if (isActive) placed.push(box);
+        if (alpha >= 0.2) hitTarget.labelBox = box;
         drawText(
           item.name,
           lx,

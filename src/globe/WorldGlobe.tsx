@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import Globe, { type GlobeInstance } from 'globe.gl';
 import * as THREE from 'three';
 import type {
@@ -115,9 +115,45 @@ export function WorldGlobe({
     eventsRef.current = events;
   }, [events]);
 
+  // Helper to apply polygon colors cleanly without re-triangulating geometry
+  const applyPolygonColors = useCallback((globe: GlobeInstance) => {
+    const relief = layersRef.current.elevationRelief;
+    const hovered = hoveredCountryRef.current;
+    const selectedCountryId =
+      selectedFeatureRef.current?.kind === 'country'
+        ? selectedFeatureRef.current.data.id
+        : null;
+
+    globe
+      .polygonCapColor((feat) => {
+        const countryFeat = feat as CountryFeature;
+        const isSelected =
+          selectedCountryId !== null && countryFeat.properties.id === selectedCountryId;
+        const isHovered = feat === hovered;
+        if (relief) {
+          if (isSelected) return 'rgba(56, 189, 248, 0.32)';
+          return isHovered ? 'rgba(56, 189, 248, 0.24)' : 'rgba(10, 16, 26, 0.02)';
+        }
+        if (isSelected) return 'rgba(56, 189, 248, 0.36)';
+        return isHovered ? 'rgba(56, 189, 248, 0.28)' : 'rgba(14, 24, 38, 0.42)';
+      })
+      .polygonStrokeColor((feat) => {
+        const countryFeat = feat as CountryFeature;
+        const isSelected =
+          selectedCountryId !== null && countryFeat.properties.id === selectedCountryId;
+        const isHovered = feat === hovered;
+        if (isSelected) return 'rgba(186, 230, 253, 1)';
+        if (isHovered) return 'rgba(125, 211, 252, 0.98)';
+        return relief ? 'rgba(241, 245, 249, 0.48)' : 'rgba(100, 142, 180, 0.56)';
+      });
+  }, []);
+
   useEffect(() => {
     selectedFeatureRef.current = selectedFeature;
-  }, [selectedFeature]);
+    if (globeRef.current) {
+      applyPolygonColors(globeRef.current);
+    }
+  }, [selectedFeature, applyPolygonColors]);
 
   useEffect(() => {
     callbacksRef.current = {
@@ -134,26 +170,6 @@ export function WorldGlobe({
     onSelectFeature,
     onCursorTelemetry,
   ]);
-
-  // Helper to apply polygon colors cleanly without re-triangulating geometry
-  const applyPolygonColors = (globe: GlobeInstance) => {
-    const relief = layersRef.current.elevationRelief;
-    const hovered = hoveredCountryRef.current;
-
-    globe
-      .polygonCapColor((feat) => {
-        const isHovered = feat === hovered;
-        if (relief) {
-          return isHovered ? 'rgba(56, 189, 248, 0.24)' : 'rgba(10, 16, 26, 0.02)';
-        }
-        return isHovered ? 'rgba(56, 189, 248, 0.28)' : 'rgba(14, 24, 38, 0.42)';
-      })
-      .polygonStrokeColor((feat) => {
-        const isHovered = feat === hovered;
-        if (isHovered) return 'rgba(125, 211, 252, 0.98)';
-        return relief ? 'rgba(241, 245, 249, 0.48)' : 'rgba(100, 142, 180, 0.56)';
-      });
-  };
 
   // 1. Mount & configure globe.gl once
   useEffect(() => {
@@ -191,6 +207,54 @@ export function WorldGlobe({
       },
     });
 
+    let pointerDownPos: { x: number; y: number } | null = null;
+    let lastDragTs = 0;
+    let lastMarkerSelectTs = 0;
+
+    // Hit-test screen-space markers & placed labels on hover & click
+    const findHitTarget = (clientX: number, clientY: number): ProjectedHitTarget | null => {
+      const rect = container.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+
+      let best: ProjectedHitTarget | null = null;
+      let bestPriority = -Infinity;
+      let bestDist = Infinity;
+
+      for (const t of hitTargetsRef.current) {
+        const dx = x - t.x;
+        const dy = y - t.y;
+        const markerDist = Math.hypot(dx, dy);
+        const insideMarker = markerDist <= t.radius;
+        const box = t.labelBox;
+        const insideLabel =
+          !insideMarker &&
+          box !== undefined &&
+          x >= box.x1 &&
+          x <= box.x2 &&
+          y >= box.y1 &&
+          y <= box.y2;
+
+        if (insideMarker || insideLabel) {
+          const effPriority = insideMarker ? t.priority + 0.5 : t.priority;
+          const effDist = insideMarker
+            ? markerDist
+            : Math.hypot(x - (box!.x1 + box!.x2) / 2, y - (box!.y1 + box!.y2) / 2);
+
+          if (
+            !best ||
+            effPriority > bestPriority ||
+            (effPriority === bestPriority && effDist < bestDist)
+          ) {
+            best = t;
+            bestPriority = effPriority;
+            bestDist = effDist;
+          }
+        }
+      }
+      return best;
+    };
+
     globe
       .width(container.clientWidth)
       .height(container.clientHeight)
@@ -217,6 +281,19 @@ export function WorldGlobe({
         hoveredCountryRef.current = feature;
         applyPolygonColors(globe);
         callbacksRef.current.onHoverCountry(feature ? feature.properties : null);
+      })
+      .onPolygonClick((poly, event) => {
+        if (!layersRef.current.countries) return;
+        if (performance.now() - lastDragTs < 160) return;
+        if (performance.now() - lastMarkerSelectTs < 160) return;
+        if (findHitTarget(event.clientX, event.clientY)) return;
+
+        const feature = (poly as CountryFeature | null) ?? null;
+        if (!feature) return;
+        callbacksRef.current.onSelectFeature({
+          kind: 'country',
+          data: feature.properties,
+        });
       });
 
     // Balanced lighting so both dark theme & hypsometric relief read clearly on all hemispheres
@@ -248,7 +325,6 @@ export function WorldGlobe({
     globeRef.current = globe;
 
     // Pause auto-rotate on any direct user pointer / wheel interaction
-    let pointerDownPos: { x: number; y: number } | null = null;
     const handlePointerDown = (e: PointerEvent) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
       callbacksRef.current.onUserInteract();
@@ -260,32 +336,7 @@ export function WorldGlobe({
       callbacksRef.current.onUserInteract();
     };
 
-    // Hit-test screen-space markers on hover & click + track cursor coordinates
     let lastTelemetryTs = 0;
-    const findHitTarget = (clientX: number, clientY: number): ProjectedHitTarget | null => {
-      const rect = container.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const y = clientY - rect.top;
-
-      let best: ProjectedHitTarget | null = null;
-      let bestDist = Infinity;
-      for (const t of hitTargetsRef.current) {
-        const dx = x - t.x;
-        const dy = y - t.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= t.radius) {
-          if (
-            !best ||
-            t.priority > best.priority ||
-            (t.priority === best.priority && dist < bestDist)
-          ) {
-            best = t;
-            bestDist = dist;
-          }
-        }
-      }
-      return best;
-    };
 
     const handlePointerMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
@@ -301,10 +352,17 @@ export function WorldGlobe({
         callbacksRef.current.onHoverMarker(hoveredMarkerRef.current);
       }
 
-      container.style.cursor = hit
-        ? 'pointer'
-        : hoveredCountryRef.current
-          ? 'grab'
+      const isDragging =
+        pointerDownPos !== null &&
+        Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5;
+      const hasClickableCountry = Boolean(
+        layersRef.current.countries && hoveredCountryRef.current
+      );
+
+      container.style.cursor = isDragging
+        ? 'grabbing'
+        : hit || hasClickableCountry
+          ? 'pointer'
           : 'grab';
 
       const now = performance.now();
@@ -337,10 +395,19 @@ export function WorldGlobe({
         e.clientY - pointerDownPos.y
       );
       pointerDownPos = null;
-      if (moved > 5) return; // Dragging the globe, not clicking
+      if (moved > 5) {
+        lastDragTs = performance.now();
+        const hitAfterDrag = findHitTarget(e.clientX, e.clientY);
+        const hasCountry = Boolean(
+          layersRef.current.countries && hoveredCountryRef.current
+        );
+        container.style.cursor = hitAfterDrag || hasCountry ? 'pointer' : 'grab';
+        return; // Dragging the globe, not clicking
+      }
 
       const hit = findHitTarget(e.clientX, e.clientY);
       if (hit) {
+        lastMarkerSelectTs = performance.now();
         callbacksRef.current.onSelectFeature(hit.feature);
         const coords =
           hit.feature.kind === 'city'
@@ -358,6 +425,11 @@ export function WorldGlobe({
             950
           );
         }
+      } else if (layersRef.current.countries && hoveredCountryRef.current) {
+        callbacksRef.current.onSelectFeature({
+          kind: 'country',
+          data: hoveredCountryRef.current.properties,
+        });
       } else if (selectedFeatureRef.current) {
         callbacksRef.current.onSelectFeature(null);
       }
@@ -458,7 +530,7 @@ export function WorldGlobe({
       globeRef.current = null;
       container.innerHTML = '';
     };
-  }, []);
+  }, [applyPolygonColors]);
 
   // 2. Build Three.js vector/marker layers & load countries once data resolves
   useEffect(() => {
@@ -547,7 +619,7 @@ export function WorldGlobe({
       groupsRef.current = null;
       precomputedRef.current = null;
     };
-  }, [data]);
+  }, [data, applyPolygonColors]);
 
   // 3. Instant zero-lag visibility & texture updates when any layer toggles
   useEffect(() => {
@@ -595,7 +667,7 @@ export function WorldGlobe({
       }
       applyPolygonColors(globe);
     }
-  }, [layers]);
+  }, [layers, applyPolygonColors]);
 
   // 4. Step 2 ready: rebuild WorldEvents Three.js layer whenever events[] updates
   useEffect(() => {

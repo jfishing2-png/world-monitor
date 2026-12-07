@@ -1,6 +1,19 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Layers, Search, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Layers,
+  Search,
+  X,
+} from 'lucide-react';
 import type { GeoDataset, SearchResult } from '../types/geo';
+import {
+  getCityFallbackCandidates,
+  getCountryFallbackCandidates,
+  useVerifiedWikipediaUrl,
+} from '../data/wikipedia';
 import {
   LAYER_DEFINITIONS,
   type LayerDefinition,
@@ -115,6 +128,38 @@ function LayerSwatch({ shape, color }: { shape: LayerDefinition['swatchShape']; 
   }
 }
 
+function SearchResultWikiLink({ result }: { result: SearchResult }) {
+  const candidates =
+    result.feature?.kind === 'country'
+      ? getCountryFallbackCandidates(result.feature.data)
+      : result.feature?.kind === 'city'
+        ? getCityFallbackCandidates(result.feature.data)
+        : [result.name];
+
+  const url = useVerifiedWikipediaUrl(result.wikipediaUrl, candidates);
+  if (!url) return null;
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="search-wiki-btn"
+      title={`Open ${result.name} on Wikipedia`}
+      aria-label={`Open ${result.name} on Wikipedia`}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+      }}
+    >
+      <ExternalLink size={12} aria-hidden="true" />
+    </a>
+  );
+}
+
 export function LayerPanel({
   data,
   layers,
@@ -143,6 +188,7 @@ export function LayerPanel({
         lat: p.labelLat,
         lon: p.labelLon,
         altitude: 1.45,
+        wikipediaUrl: p.wikipediaUrl,
         feature: { kind: 'country', data: p },
       });
     }
@@ -156,6 +202,7 @@ export function LayerPanel({
         lat: city.lat,
         lon: city.lon,
         altitude: 0.9,
+        wikipediaUrl: city.wikipediaUrl,
         feature: { kind: 'city', data: city },
       });
     }
@@ -335,26 +382,33 @@ export function LayerPanel({
               <div className="search-empty">No matching locations</div>
             ) : (
               filteredResults.map((res, idx) => (
-                <button
+                <div
                   key={`${res.kind}-${res.id}`}
-                  type="button"
                   role="option"
                   aria-selected={idx === activeIndex}
                   className={`search-option ${idx === activeIndex ? 'is-focused' : ''}`}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    handleSelect(res);
-                  }}
                   onMouseEnter={() => setActiveIndex(idx)}
                 >
-                  <div className="search-option-main">
-                    <span className="search-option-name">{res.name}</span>
-                    <span className="search-option-sub">{res.subtitle}</span>
-                  </div>
-                  <span className={`search-kind-tag kind-${res.kind}`}>
-                    {res.kind}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className="search-option-hit"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelect(res);
+                    }}
+                  >
+                    <div className="search-option-main">
+                      <span className="search-option-name">{res.name}</span>
+                      <span className="search-option-sub">{res.subtitle}</span>
+                    </div>
+                    <span className={`search-kind-tag kind-${res.kind}`}>
+                      {res.kind}
+                    </span>
+                  </button>
+                  {(res.kind === 'country' ||
+                    res.kind === 'capital' ||
+                    res.kind === 'city') && <SearchResultWikiLink result={res} />}
+                </div>
               ))
             )}
           </div>

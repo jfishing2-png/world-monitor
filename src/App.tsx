@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { loadGeoData } from './data/loadGeoData';
+import { buildCountryWikipediaIndex } from './data/wikipedia';
 import { WorldGlobe } from './globe/WorldGlobe';
 import { TopHud } from './components/TopHud';
 import { LayerPanel } from './components/LayerPanel';
@@ -165,6 +166,11 @@ export default function App() {
     []
   );
 
+  const countryWikiIndex = useMemo(
+    () => (data ? buildCountryWikipediaIndex(data.countries) : null),
+    [data]
+  );
+
   const hasOpenMobileSheet = isMobile && (layersOpen || feedOpen);
 
   return (
@@ -221,6 +227,7 @@ export default function App() {
           hoveredCountry={hoveredCountry}
           hoveredMarker={hoveredMarker}
           selectedFeature={selectedFeature}
+          countryWikiIndex={countryWikiIndex}
           onClearSelection={() => setSelectedFeature(null)}
         />
       )}

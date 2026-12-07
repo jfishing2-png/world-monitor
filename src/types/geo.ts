@@ -12,6 +12,7 @@ export interface CountryProperties {
   population: number;
   labelLat: number;
   labelLon: number;
+  wikipediaUrl?: string | null;
 }
 
 export type CountryFeature = Feature<Polygon | MultiPolygon, CountryProperties>;
@@ -27,6 +28,7 @@ export interface CityPlace {
   population: number;
   isCapital: boolean;
   scalerank: number;
+  wikipediaUrl?: string | null;
 }
 
 export interface RiverFeature {
@@ -91,6 +93,7 @@ export interface SearchResult {
   lat: number;
   lon: number;
   altitude: number;
+  wikipediaUrl?: string | null;
   feature?: SelectedFeature;
 }
 

@@ -21,7 +21,7 @@ Interactive 3D situational-awareness globe built with **Vite + React + TypeScrip
   - **Peaks** — 55 major world peaks by topographic prominence, labeled with numeric elevation in meters
   - **Elevation Relief** — Instant swap to Natural Earth cross-blended hypsometric shaded-relief surface with enhanced topographic bump shading
   - **Graticule** — 10° latitude / longitude reference grid
-- **Location Search**: Instant fly-to search across countries, capitals, major cities, strategic chokepoints, and prominent peaks.
+- **Location Search & Verified Wikipedia Links**: Instant fly-to search across countries, capitals, major cities, strategic chokepoints, and prominent peaks; clicking any country or city pins its inspector card with verified Wikipedia links for both cities and countries (plus quick-open Wikipedia link icons in search results).
 - **Ready for Step 2**:
   - Right-side collapsible empty panel labeled **Live Feed — coming in Step 2** (no fake data)
   - Typed `WorldEvent { id, lat, lon, title, category, severity, timestamp, source }` model in [`src/types/worldEvent.ts`](src/types/worldEvent.ts)

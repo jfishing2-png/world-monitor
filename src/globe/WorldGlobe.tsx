@@ -236,12 +236,14 @@ export function WorldGlobe({
     controls.rotateSpeed = 0.65;
     controls.zoomSpeed = 0.85;
     controls.minDistance = radius * 1.14;
-    controls.maxDistance = radius * 4.4;
+    controls.maxDistance = radius * 5.6;
     controls.autoRotate = true;
     controls.autoRotateSpeed = 0.35;
 
-    // Starting view centered near Middle East / Europe / Africa (highlights chokepoints immediately)
-    globe.pointOfView({ lat: 24, lng: 34, altitude: 2.15 }, 0);
+    // Starting view centered near Middle East / Europe / Africa (fit full globe width on portrait mobile)
+    const aspect = container.clientWidth / Math.max(1, container.clientHeight);
+    const initialAltitude = aspect < 0.7 ? 3.55 : aspect < 0.9 ? 2.85 : 2.15;
+    globe.pointOfView({ lat: 24, lng: 34, altitude: initialAltitude }, 0);
 
     globeRef.current = globe;
 

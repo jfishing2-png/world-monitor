@@ -1,25 +1,30 @@
-import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Radio } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Radio } from 'lucide-react';
 import type { WorldEvent } from '../types/worldEvent';
 
 interface LiveFeedPanelProps {
   events: WorldEvent[];
+  isOpen: boolean;
+  isMobile: boolean;
+  onToggleOpen: () => void;
 }
 
-export function LiveFeedPanel({ events }: LiveFeedPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
-
-  if (collapsed) {
+export function LiveFeedPanel({
+  events,
+  isOpen,
+  isMobile,
+  onToggleOpen,
+}: LiveFeedPanelProps) {
+  if (!isOpen) {
     return (
       <aside className="side-dock side-dock-right" aria-label="Live Feed">
         <button
           id="btn-expand-feed"
           type="button"
           className="dock-expand-btn"
-          onClick={() => setCollapsed(false)}
+          onClick={onToggleOpen}
           title="Open Live Feed panel"
         >
-          <ChevronLeft size={14} />
+          <ChevronLeft size={14} className="dock-chevron-desktop" />
           <Radio size={14} />
           <span className="dock-label">Live Feed</span>
         </button>
@@ -28,7 +33,11 @@ export function LiveFeedPanel({ events }: LiveFeedPanelProps) {
   }
 
   return (
-    <aside className="panel panel-right" aria-label="Live Feed — coming in Step 2">
+    <aside
+      className={`panel panel-right ${isMobile ? 'is-mobile-sheet' : ''}`}
+      aria-label="Live Feed — coming in Step 2"
+    >
+      {isMobile && <div className="sheet-grabber" aria-hidden="true" />}
       <div className="panel-header">
         <div className="panel-title-wrap">
           <Radio size={14} className="panel-header-icon" aria-hidden="true" />
@@ -38,11 +47,11 @@ export function LiveFeedPanel({ events }: LiveFeedPanelProps) {
           id="btn-collapse-feed"
           type="button"
           className="icon-btn"
-          onClick={() => setCollapsed(true)}
+          onClick={onToggleOpen}
           title="Collapse live feed panel"
           aria-label="Collapse live feed panel"
         >
-          <ChevronRight size={15} />
+          {isMobile ? <ChevronDown size={16} /> : <ChevronRight size={15} />}
         </button>
       </div>
 

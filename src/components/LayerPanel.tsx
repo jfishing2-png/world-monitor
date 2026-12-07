@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronLeft, ChevronRight, Layers, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Layers, Search, X } from 'lucide-react';
 import type { GeoDataset, SearchResult } from '../types/geo';
 import {
   LAYER_DEFINITIONS,
@@ -13,6 +13,9 @@ import { formatElevation, formatPopulation } from '../globe/geoMath';
 interface LayerPanelProps {
   data: GeoDataset | null;
   layers: LayerVisibility;
+  isOpen: boolean;
+  isMobile: boolean;
+  onToggleOpen: () => void;
   onToggleLayer: (id: LayerId) => void;
   onSelectSearchResult: (result: SearchResult) => void;
 }
@@ -115,10 +118,12 @@ function LayerSwatch({ shape, color }: { shape: LayerDefinition['swatchShape']; 
 export function LayerPanel({
   data,
   layers,
+  isOpen,
+  isMobile,
+  onToggleOpen,
   onToggleLayer,
   onSelectSearchResult,
 }: LayerPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -246,27 +251,28 @@ export function LayerPanel({
 
   const activeCount = Object.values(layers).filter(Boolean).length;
 
-  if (collapsed) {
+  if (!isOpen) {
     return (
       <aside className="side-dock side-dock-left" aria-label="Map Layers">
         <button
           id="btn-expand-layers"
           type="button"
           className="dock-expand-btn"
-          onClick={() => setCollapsed(false)}
+          onClick={onToggleOpen}
           title="Open Layers & Search"
         >
           <Layers size={15} />
           <span className="dock-label">Layers</span>
           <span className="dock-count">{activeCount}</span>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="dock-chevron-desktop" />
         </button>
       </aside>
     );
   }
 
   return (
-    <aside className="panel panel-left" aria-label="Map Layers and Search">
+    <aside className={`panel panel-left ${isMobile ? 'is-mobile-sheet' : ''}`} aria-label="Map Layers and Search">
+      {isMobile && <div className="sheet-grabber" aria-hidden="true" />}
       <div className="panel-header">
         <div className="panel-title-wrap">
           <Layers size={14} className="panel-header-icon" aria-hidden="true" />
@@ -277,11 +283,11 @@ export function LayerPanel({
           id="btn-collapse-layers"
           type="button"
           className="icon-btn"
-          onClick={() => setCollapsed(true)}
+          onClick={onToggleOpen}
           title="Collapse layers panel"
           aria-label="Collapse layers panel"
         >
-          <ChevronLeft size={15} />
+          {isMobile ? <ChevronDown size={16} /> : <ChevronLeft size={15} />}
         </button>
       </div>
 

@@ -17,6 +17,17 @@ import type { WorldEvent } from './types/worldEvent';
 
 // Reserved empty events array for Step 2 (live breaking-news stream).
 const EMPTY_EVENTS: WorldEvent[] = [];
+const MOBILE_BREAKPOINT_PX = 820;
+
+function getIsMobileViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT_PX;
+}
+
+function getDefaultAltitude(): number {
+  if (typeof window === 'undefined') return 2.15;
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  return aspect < 0.7 ? 3.55 : aspect < 0.9 ? 2.85 : 2.15;
+}
 
 export default function App() {
   const [data, setData] = useState<GeoDataset | null>(null);
@@ -25,15 +36,36 @@ export default function App() {
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [cameraTarget, setCameraTarget] = useState<CameraTarget | null>(null);
 
+  const [isMobile, setIsMobile] = useState<boolean>(getIsMobileViewport);
+  const [layersOpen, setLayersOpen] = useState<boolean>(() => !getIsMobileViewport());
+  const [feedOpen, setFeedOpen] = useState<boolean>(() => !getIsMobileViewport());
+
   const [hoveredCountry, setHoveredCountry] = useState<CountryProperties | null>(null);
   const [hoveredMarker, setHoveredMarker] = useState<SelectedFeature | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<SelectedFeature | null>(null);
 
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lon: number } | null>(null);
-  const [cameraAltitude, setCameraAltitude] = useState<number>(2.15);
+  const [cameraAltitude, setCameraAltitude] = useState<number>(getDefaultAltitude);
 
   // Future Step 2 events feed hooks directly into this array.
   const events: WorldEvent[] = EMPTY_EVENTS;
+
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`);
+    const handleChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (e.matches) {
+        // Auto-collapse drawers when entering mobile viewport so the globe stays unobstructed
+        setLayersOpen(false);
+        setFeedOpen(false);
+      } else {
+        setLayersOpen(true);
+        setFeedOpen(true);
+      }
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -55,43 +87,71 @@ export default function App() {
     setLayers((prev) => ({ ...prev, [id]: !prev[id] }));
   }, []);
 
+  const handleToggleLayersOpen = useCallback(() => {
+    setLayersOpen((prev) => {
+      const next = !prev;
+      if (next && isMobile) setFeedOpen(false);
+      return next;
+    });
+  }, [isMobile]);
+
+  const handleToggleFeedOpen = useCallback(() => {
+    setFeedOpen((prev) => {
+      const next = !prev;
+      if (next && isMobile) setLayersOpen(false);
+      return next;
+    });
+  }, [isMobile]);
+
+  const handleCloseMobileSheets = useCallback(() => {
+    setLayersOpen(false);
+    setFeedOpen(false);
+  }, []);
+
   const handleUserInteract = useCallback(() => {
     setAutoRotate((prev) => (prev ? false : prev));
   }, []);
 
-  const handleSelectSearchResult = useCallback((result: SearchResult) => {
-    setAutoRotate(false);
+  const handleSelectSearchResult = useCallback(
+    (result: SearchResult) => {
+      setAutoRotate(false);
 
-    // Ensure the matching layer is visible when flying to a searched location
-    setLayers((prev) => {
-      if (result.kind === 'peak' && !prev.peaks) return { ...prev, peaks: true };
-      if (result.kind === 'chokepoint' && !prev.chokepoints) {
-        return { ...prev, chokepoints: true };
+      // Ensure the matching layer is visible when flying to a searched location
+      setLayers((prev) => {
+        if (result.kind === 'peak' && !prev.peaks) return { ...prev, peaks: true };
+        if (result.kind === 'chokepoint' && !prev.chokepoints) {
+          return { ...prev, chokepoints: true };
+        }
+        if (result.kind === 'capital' && !prev.capitals) return { ...prev, capitals: true };
+        if (result.kind === 'city' && !prev.majorCities) return { ...prev, majorCities: true };
+        if (result.kind === 'country' && !prev.countries) return { ...prev, countries: true };
+        return prev;
+      });
+
+      if (result.feature) {
+        setSelectedFeature(result.feature);
       }
-      if (result.kind === 'capital' && !prev.capitals) return { ...prev, capitals: true };
-      if (result.kind === 'city' && !prev.majorCities) return { ...prev, majorCities: true };
-      if (result.kind === 'country' && !prev.countries) return { ...prev, countries: true };
-      return prev;
-    });
 
-    if (result.feature) {
-      setSelectedFeature(result.feature);
-    }
+      setCameraTarget({
+        lat: result.lat,
+        lng: result.lon,
+        altitude: result.altitude,
+        nonce: Date.now(),
+      });
 
-    setCameraTarget({
-      lat: result.lat,
-      lng: result.lon,
-      altitude: result.altitude,
-      nonce: Date.now(),
-    });
-  }, []);
+      if (isMobile) {
+        setLayersOpen(false);
+      }
+    },
+    [isMobile]
+  );
 
   const handleResetView = useCallback(() => {
     setSelectedFeature(null);
     setCameraTarget({
       lat: 24,
       lng: 34,
-      altitude: 2.15,
+      altitude: getDefaultAltitude(),
       nonce: Date.now(),
     });
     setAutoRotate(true);
@@ -104,6 +164,8 @@ export default function App() {
     },
     []
   );
+
+  const hasOpenMobileSheet = isMobile && (layersOpen || feedOpen);
 
   return (
     <main className="app-shell">
@@ -129,21 +191,39 @@ export default function App() {
         onResetView={handleResetView}
       />
 
+      {hasOpenMobileSheet && (
+        <div
+          className="mobile-sheet-backdrop"
+          onClick={handleCloseMobileSheets}
+          aria-hidden="true"
+        />
+      )}
+
       <LayerPanel
         data={data}
         layers={layers}
+        isOpen={layersOpen}
+        isMobile={isMobile}
+        onToggleOpen={handleToggleLayersOpen}
         onToggleLayer={handleToggleLayer}
         onSelectSearchResult={handleSelectSearchResult}
       />
 
-      <LiveFeedPanel events={events} />
-
-      <FeatureInspector
-        hoveredCountry={hoveredCountry}
-        hoveredMarker={hoveredMarker}
-        selectedFeature={selectedFeature}
-        onClearSelection={() => setSelectedFeature(null)}
+      <LiveFeedPanel
+        events={events}
+        isOpen={feedOpen}
+        isMobile={isMobile}
+        onToggleOpen={handleToggleFeedOpen}
       />
+
+      {!hasOpenMobileSheet && (
+        <FeatureInspector
+          hoveredCountry={hoveredCountry}
+          hoveredMarker={hoveredMarker}
+          selectedFeature={selectedFeature}
+          onClearSelection={() => setSelectedFeature(null)}
+        />
+      )}
 
       {!data && !loadError && (
         <div className="loading-toast" role="status">

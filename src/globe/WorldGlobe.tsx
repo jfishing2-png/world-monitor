@@ -15,11 +15,9 @@ import {
   getAircraftPointRadius,
   type Aircraft,
 } from '../types/aircraft';
-import type { WorldEvent } from '../types/worldEvent';
 import {
   buildCapitalsGroup,
   buildChokepointsGroup,
-  buildEventsGroup,
   buildMajorCitiesGroups,
   buildMountainRangesGroup,
   buildPeaksGroup,
@@ -36,7 +34,6 @@ import {
 interface WorldGlobeProps {
   data: GeoDataset | null;
   layers: LayerVisibility;
-  events: WorldEvent[];
   aircraft: Aircraft[];
   autoRotate: boolean;
   cameraTarget: CameraTarget | null;
@@ -64,7 +61,7 @@ interface ManagedLayerGroups {
 }
 
 function getFeatureId(feature: SelectedFeature | null): string | null {
-  if (!feature) return null;
+  if (!feature || feature.kind === 'event') return null;
   return feature.data.id;
 }
 
@@ -76,7 +73,6 @@ function getFeatureKey(feature: SelectedFeature | null): string | null {
 export function WorldGlobe({
   data,
   layers,
-  events,
   aircraft,
   autoRotate,
   cameraTarget,
@@ -92,7 +88,6 @@ export function WorldGlobe({
   const globeRef = useRef<GlobeInstance | null>(null);
 
   const layersRef = useRef<LayerVisibility>(layers);
-  const eventsRef = useRef<WorldEvent[]>(events);
   const selectedFeatureRef = useRef<SelectedFeature | null>(selectedFeature);
 
   const hoveredCountryRef = useRef<CountryFeature | null>(null);
@@ -102,7 +97,6 @@ export function WorldGlobe({
   const hoveredMarkerKeyRef = useRef<string | null>(null);
 
   const groupsRef = useRef<ManagedLayerGroups | null>(null);
-  const eventsGroupRef = useRef<THREE.Group | null>(null);
   const precomputedRef = useRef<PrecomputedLabelData | null>(null);
   const precomputedAircraftRef = useRef<
     { item: Aircraft; vec: THREE.Vector3; normal: THREE.Vector3 }[]
@@ -129,10 +123,6 @@ export function WorldGlobe({
   useEffect(() => {
     layersRef.current = layers;
   }, [layers]);
-
-  useEffect(() => {
-    eventsRef.current = events;
-  }, [events]);
 
   // Helper to apply polygon colors cleanly without re-triangulating geometry
   const applyPolygonColors = useCallback((globe: GlobeInstance) => {
@@ -510,9 +500,7 @@ export function WorldGlobe({
               ? { lat: hit.feature.data.lat, lng: hit.feature.data.lon, alt: 0.9 }
               : hit.feature.kind === 'chokepoint'
                 ? { lat: hit.feature.data.lat, lng: hit.feature.data.lon, alt: 0.85 }
-                : hit.feature.kind === 'event'
-                  ? { lat: hit.feature.data.lat, lng: hit.feature.data.lon, alt: 0.9 }
-                  : null;
+                : null;
         if (coords) {
           globe.pointOfView(
             { lat: coords.lat, lng: coords.lng, altitude: coords.alt },
@@ -591,7 +579,6 @@ export function WorldGlobe({
           globeRadius: radius,
           layers: layersRef.current,
           precomputed: pre,
-          events: eventsRef.current,
           selectedAircraft,
           hoveredAircraft,
           getCoords: (lat, lng, alt) => globe.getCoords(lat, lng, alt),
@@ -628,12 +615,6 @@ export function WorldGlobe({
           disposeGroup(layerGroup);
         });
         groupsRef.current = null;
-      }
-
-      if (eventsGroupRef.current) {
-        globe.scene().remove(eventsGroupRef.current);
-        disposeGroup(eventsGroupRef.current);
-        eventsGroupRef.current = null;
       }
 
       darkTex.dispose();
@@ -786,26 +767,7 @@ export function WorldGlobe({
     }
   }, [layers, applyPolygonColors]);
 
-  // 4. Step 2 ready: rebuild WorldEvents Three.js layer whenever events[] updates
-  useEffect(() => {
-    const globe = globeRef.current;
-    if (!globe) return;
-
-    const scene = globe.scene();
-    if (eventsGroupRef.current) {
-      scene.remove(eventsGroupRef.current);
-      disposeGroup(eventsGroupRef.current);
-      eventsGroupRef.current = null;
-    }
-
-    const nextGroup = buildEventsGroup(events, (lat, lng, alt) =>
-      globe.getCoords(lat, lng, alt)
-    );
-    scene.add(nextGroup);
-    eventsGroupRef.current = nextGroup;
-  }, [events]);
-
-  // 4b. Step 4: render military aircraft via globe.gl built-in points layer (merged into 1 draw call)
+  // 4. Step 4: render military aircraft via globe.gl built-in points layer (merged into 1 draw call)
   useEffect(() => {
     const globe = globeRef.current;
     if (!globe) return;

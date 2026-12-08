@@ -118,11 +118,11 @@ export function LiveFeedPanel({
             </div>
             <p className="feed-standby-title">Event stream standby</p>
             <p className="feed-standby-copy">
-              Waiting for live RSS events. Incoming timestamped reports will stream
-              here and plot onto the globe&apos;s Events layer.
+              Waiting for live news events. Incoming timestamped reports will stream
+              here.
             </p>
             <div className="feed-schema-note">
-              <span className="feed-schema-label">Events layer</span>
+              <span className="feed-schema-label">Live stream</span>
               <span className="feed-schema-status">{statusText}</span>
             </div>
           </div>

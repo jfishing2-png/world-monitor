@@ -13,7 +13,6 @@ import {
   getAircraftPointAltitude,
   type Aircraft,
 } from '../types/aircraft';
-import { SEVERITY_COLORS, type WorldEvent } from '../types/worldEvent';
 import { type CoordsResolver, smoothstep } from './geoMath';
 
 export interface ProjectedHitTarget {
@@ -182,7 +181,6 @@ export interface LabelRenderContext {
   globeRadius: number;
   layers: LayerVisibility;
   precomputed: PrecomputedLabelData;
-  events: WorldEvent[];
   selectedAircraft: Aircraft | null;
   hoveredAircraft: Aircraft | null;
   getCoords: CoordsResolver;
@@ -203,7 +201,6 @@ export function renderLabelsOverlay(
     globeRadius,
     layers,
     precomputed,
-    events,
     selectedAircraft,
     hoveredAircraft,
     getCoords,
@@ -300,36 +297,7 @@ export function renderLabelsOverlay(
     }
   }
 
-  // 1. WORLD EVENTS (Step 2 ready — highest visual priority)
-  for (const ev of events) {
-    const pre = makePrecomputed(ev.lat, ev.lon, 0.015, getCoords);
-    const proj = projectToScreen(pre, camera, camPos, width, height);
-    if (!proj.visible) continue;
-
-    const hitTarget: ProjectedHitTarget = {
-      x: proj.x,
-      y: proj.y,
-      radius: 14,
-      priority: 100,
-      feature: { kind: 'event', data: ev },
-    };
-    hitTargets.push(hitTarget);
-
-    const font = '600 11px "Inter", system-ui, sans-serif';
-    ctx.font = font;
-    const text = ev.title.length > 34 ? `${ev.title.slice(0, 33)}…` : ev.title;
-    const tw = ctx.measureText(text).width;
-    const lx = proj.x + 12;
-    const ly = proj.y;
-    const box: PlacedBox = { x1: lx - 4, y1: ly - 9, x2: lx + tw + 6, y2: ly + 9 };
-    if (tryPlaceBox(placed, box)) {
-      hitTarget.labelBox = box;
-      const color = SEVERITY_COLORS[ev.severity] ?? '#38bdf8';
-      drawText(text, lx, ly, font, color, proj.alpha, 3.6);
-    }
-  }
-
-  // 2. STRATEGIC CHOKEPOINTS (distinct tactical badges, always legible)
+  // 1. STRATEGIC CHOKEPOINTS (distinct tactical badges, always legible)
   if (layers.chokepoints) {
     const font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
     ctx.font = font;

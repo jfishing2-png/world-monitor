@@ -558,14 +558,7 @@ export default function App() {
 
   const handleSelectEvent = useCallback(
     (event: WorldEvent) => {
-      setAutoRotate(false);
       setSelectedFeature({ kind: 'event', data: event });
-      setCameraTarget({
-        lat: event.lat,
-        lng: event.lon,
-        altitude: event.precision === 'country' ? 1.35 : 0.9,
-        nonce: Date.now(),
-      });
       if (isMobile) {
         setFeedOpen(false);
         setLayersOpen(false);
@@ -615,7 +608,6 @@ export default function App() {
       <WorldGlobe
         data={data}
         layers={layers}
-        events={events}
         aircraft={aircraft}
         autoRotate={autoRotate}
         cameraTarget={cameraTarget}

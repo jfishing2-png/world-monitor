@@ -11,7 +11,6 @@ export type EventCategory =
 
 /**
  * Core event model for live RSS and Telegram breaking-news streams.
- * The globe's Events layer renders arrays of WorldEvent.
  */
 export interface WorldEvent {
   id: string;

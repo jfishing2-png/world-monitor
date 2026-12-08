@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { Chokepoint, CityPlace, MountainRange, PeakPoint, RiverFeature } from '../types/geo';
-import { SEVERITY_COLORS, type WorldEvent } from '../types/worldEvent';
 import type { CoordsResolver } from './geoMath';
 
 /**
  * Generates crisp HiDPI procedural canvas textures for point marker symbols.
  */
 function createMarkerTexture(
-  shape: 'star' | 'city' | 'peak' | 'chokepoint' | 'event'
+  shape: 'star' | 'city' | 'peak' | 'chokepoint'
 ): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -137,18 +136,6 @@ function createMarkerTexture(
     ctx.beginPath();
     ctx.arc(cx, cy, 9, 0, Math.PI * 2);
     ctx.fillStyle = '#fff1f2';
-    ctx.fill();
-  } else {
-    // WorldEvent marker (tinted via vertex colors in PointsMaterial)
-    ctx.beginPath();
-    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
     ctx.fill();
   }
 
@@ -447,47 +434,6 @@ export function buildChokepointsGroup(
   group.add(new THREE.Points(pointGeo, pointMat));
 
   return { group, pulseRings };
-}
-
-/**
- * Step 2 Ready Events Layer: renders WorldEvent[] pins colored by severity.
- * When events is empty (Step 1), returns an empty THREE.Group with zero overhead.
- */
-export function buildEventsGroup(
-  events: WorldEvent[],
-  getCoords: CoordsResolver
-): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'wm-layer-world-events';
-
-  if (events.length === 0) return group;
-
-  const positions: number[] = [];
-  const colors: number[] = [];
-
-  for (const ev of events) {
-    const p = getCoords(ev.lat, ev.lon, 0.015);
-    positions.push(p.x, p.y, p.z);
-    const c = new THREE.Color(SEVERITY_COLORS[ev.severity] ?? '#38bdf8');
-    colors.push(c.r, c.g, c.b);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-
-  const material = new THREE.PointsMaterial({
-    size: 20,
-    sizeAttenuation: false,
-    vertexColors: true,
-    map: createMarkerTexture('event'),
-    transparent: true,
-    alphaTest: 0.05,
-    depthWrite: false,
-  });
-
-  group.add(new THREE.Points(geometry, material));
-  return group;
 }
 
 export function disposeGroup(group: THREE.Group | null): void {

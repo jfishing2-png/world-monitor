@@ -10,7 +10,7 @@ export type EventCategory =
   | 'other';
 
 /**
- * Core event model for Step 2 (live breaking-news map & feed).
+ * Core event model for live RSS and Telegram breaking-news streams.
  * The globe's Events layer renders arrays of WorldEvent.
  */
 export interface WorldEvent {
@@ -18,6 +18,7 @@ export interface WorldEvent {
   lat: number;
   lon: number;
   title: string;
+  text?: string;
   category: EventCategory | string;
   severity: EventSeverity;
   timestamp: string;

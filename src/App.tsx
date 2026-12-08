@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadGeoData } from './data/loadGeoData';
 import { buildCountryWikipediaIndex } from './data/wikipedia';
 import { WorldGlobe } from './globe/WorldGlobe';
@@ -6,6 +6,7 @@ import { TopHud } from './components/TopHud';
 import { LayerPanel } from './components/LayerPanel';
 import { LiveFeedPanel } from './components/LiveFeedPanel';
 import { FeatureInspector } from './components/FeatureInspector';
+import { EmergencyTicker } from './components/EmergencyTicker';
 import type {
   CameraTarget,
   CountryProperties,
@@ -71,6 +72,11 @@ function parseEventsPayload(raw: unknown): WorldEvent[] | null {
         ? obj.source.trim()
         : 'Unknown';
 
+    const text =
+      typeof obj.text === 'string' && obj.text.trim().length > 0
+        ? obj.text.trim()
+        : undefined;
+
     const link =
       typeof obj.link === 'string' && /^https?:\/\//i.test(obj.link.trim())
         ? obj.link.trim()
@@ -95,6 +101,7 @@ function parseEventsPayload(raw: unknown): WorldEvent[] | null {
       severity,
       timestamp,
       source,
+      ...(text !== undefined ? { text } : {}),
       ...(link !== undefined ? { link } : {}),
       ...(placeName !== undefined ? { placeName } : {}),
       ...(precision !== undefined ? { precision } : {}),
@@ -102,6 +109,33 @@ function parseEventsPayload(raw: unknown): WorldEvent[] | null {
   }
 
   return valid;
+}
+
+function getEventTimestampMs(event: WorldEvent): number {
+  const parsed = Date.parse(event.timestamp);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function mergeEventStreams(
+  rssEvents: WorldEvent[],
+  telegramEvents: WorldEvent[]
+): WorldEvent[] {
+  const byId = new Map<string, WorldEvent>();
+  for (const ev of rssEvents) {
+    byId.set(ev.id, ev);
+  }
+  for (const ev of telegramEvents) {
+    byId.set(ev.id, ev);
+  }
+
+  return Array.from(byId.values())
+    .map((event, idx) => ({ event, idx, ts: getEventTimestampMs(event) }))
+    .sort((a, b) => b.ts - a.ts || a.idx - b.idx)
+    .map((entry) => entry.event);
+}
+
+function isAlertSeverity(severity: EventSeverity): boolean {
+  return severity === 'high' || severity === 'critical';
 }
 
 function areEventsEqual(a: WorldEvent[], b: WorldEvent[]): boolean {
@@ -114,6 +148,7 @@ function areEventsEqual(a: WorldEvent[], b: WorldEvent[]): boolean {
       x.lat !== y.lat ||
       x.lon !== y.lon ||
       x.title !== y.title ||
+      x.text !== y.text ||
       x.category !== y.category ||
       x.severity !== y.severity ||
       x.timestamp !== y.timestamp ||
@@ -126,6 +161,33 @@ function areEventsEqual(a: WorldEvent[], b: WorldEvent[]): boolean {
     }
   }
   return true;
+}
+
+async function fetchEventStream(
+  url: string,
+  signal: AbortSignal
+): Promise<{ events: WorldEvent[]; updatedAt: number } | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-cache', signal });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.includes('text/html')) return null;
+
+    const raw: unknown = await res.json();
+    const parsed = parseEventsPayload(raw);
+    if (!parsed) return null;
+
+    const lastMod = res.headers.get('last-modified');
+    const parsedMod = lastMod ? Date.parse(lastMod) : Number.NaN;
+    const updatedAt =
+      Number.isFinite(parsedMod) && parsedMod <= Date.now() + 60_000
+        ? parsedMod
+        : Date.now();
+
+    return { events: parsed, updatedAt };
+  } catch {
+    return null;
+  }
 }
 
 function getIsMobileViewport(): boolean {
@@ -158,6 +220,8 @@ export default function App() {
 
   const [events, setEvents] = useState<WorldEvent[]>([]);
   const [eventsUpdatedAt, setEventsUpdatedAt] = useState<number | null>(null);
+  const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
+  const prevAlertIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`);
@@ -197,40 +261,61 @@ export default function App() {
     let controller: AbortController | null = null;
     const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     const eventsUrl = `${base}/data/events.json`;
+    const telegramUrl = `${base}/data/telegram.json`;
 
-    const fetchEvents = async () => {
+    let lastRssEvents: WorldEvent[] = [];
+    let lastTelegramEvents: WorldEvent[] = [];
+    let lastRssUpdatedAt: number | null = null;
+    let lastTelegramUpdatedAt: number | null = null;
+
+    const fetchAllStreams = async () => {
       controller?.abort();
       controller = new AbortController();
-      try {
-        const res = await fetch(eventsUrl, {
-          cache: 'no-cache',
-          signal: controller.signal,
-        });
-        if (!res.ok) return;
-        const contentType = res.headers.get('content-type') ?? '';
-        if (contentType.includes('text/html')) return;
+      const { signal } = controller;
 
-        const raw: unknown = await res.json();
-        const parsed = parseEventsPayload(raw);
-        if (!parsed || !active) return;
+      const [rssResult, telegramResult] = await Promise.all([
+        fetchEventStream(eventsUrl, signal),
+        fetchEventStream(telegramUrl, signal),
+      ]);
 
-        const lastMod = res.headers.get('last-modified');
-        const parsedMod = lastMod ? Date.parse(lastMod) : Number.NaN;
-        const updatedAt =
-          Number.isFinite(parsedMod) && parsedMod <= Date.now() + 60_000
-            ? parsedMod
-            : Date.now();
+      if (!active || (rssResult === null && telegramResult === null)) return;
 
-        setEvents((prev) => (areEventsEqual(prev, parsed) ? prev : parsed));
-        setEventsUpdatedAt(updatedAt);
-      } catch {
-        // Keep last good events silently on network, abort, or parse failure
+      if (rssResult !== null) {
+        lastRssEvents = rssResult.events;
+        lastRssUpdatedAt = rssResult.updatedAt;
+      }
+      if (telegramResult !== null) {
+        lastTelegramEvents = telegramResult.events;
+        lastTelegramUpdatedAt = telegramResult.updatedAt;
+      }
+
+      const merged = mergeEventStreams(lastRssEvents, lastTelegramEvents);
+      const nextAlertIds = new Set(
+        merged.filter((ev) => isAlertSeverity(ev.severity)).map((ev) => ev.id)
+      );
+      const hasNewAlert = Array.from(nextAlertIds).some(
+        (id) => !prevAlertIdsRef.current.has(id)
+      );
+      prevAlertIdsRef.current = nextAlertIds;
+
+      if (hasNewAlert) {
+        setTickerDismissed(false);
+      }
+
+      const latestUpdatedAt = Math.max(
+        lastRssUpdatedAt ?? 0,
+        lastTelegramUpdatedAt ?? 0
+      );
+
+      setEvents((prev) => (areEventsEqual(prev, merged) ? prev : merged));
+      if (latestUpdatedAt > 0) {
+        setEventsUpdatedAt(latestUpdatedAt);
       }
     };
 
-    void fetchEvents();
+    void fetchAllStreams();
     const intervalId = window.setInterval(() => {
-      void fetchEvents();
+      void fetchAllStreams();
     }, EVENTS_POLL_INTERVAL_MS);
 
     return () => {
@@ -315,10 +400,15 @@ export default function App() {
       });
       if (isMobile) {
         setFeedOpen(false);
+        setLayersOpen(false);
       }
     },
     [isMobile]
   );
+
+  const handleDismissTicker = useCallback(() => {
+    setTickerDismissed(true);
+  }, []);
 
   const handleResetView = useCallback(() => {
     setSelectedFeature(null);
@@ -344,10 +434,16 @@ export default function App() {
     [data]
   );
 
+  const alertEvents = useMemo(
+    () => events.filter((ev) => isAlertSeverity(ev.severity)),
+    [events]
+  );
+
+  const showEmergencyTicker = alertEvents.length > 0 && !tickerDismissed;
   const hasOpenMobileSheet = isMobile && (layersOpen || feedOpen);
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell ${showEmergencyTicker ? 'has-emergency-ticker' : ''}`}>
       <WorldGlobe
         data={data}
         layers={layers}
@@ -407,6 +503,14 @@ export default function App() {
           selectedFeature={selectedFeature}
           countryWikiIndex={countryWikiIndex}
           onClearSelection={() => setSelectedFeature(null)}
+        />
+      )}
+
+      {showEmergencyTicker && (
+        <EmergencyTicker
+          events={alertEvents}
+          onSelectEvent={handleSelectEvent}
+          onDismiss={handleDismissTicker}
         />
       )}
 

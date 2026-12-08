@@ -280,6 +280,9 @@ export function FeatureInspector({
   const ev = active.data;
   const sevColor = SEVERITY_COLORS[ev.severity] ?? '#38bdf8';
   const relTime = formatRelativeTime(ev.timestamp);
+  const bodyText = ev.text?.trim();
+  const showEventBody = Boolean(bodyText && bodyText !== ev.title.trim());
+
   return (
     <div className="inspector-card inspector-card-wide" role="status" aria-live="polite">
       <div className="inspector-card-head">
@@ -296,7 +299,7 @@ export function FeatureInspector({
             target="_blank"
             rel="noopener noreferrer"
             className="inspector-card-title inspector-wiki-link"
-            title={`Open article on ${ev.source}`}
+            title={`Open post on ${ev.source}`}
           >
             <span>{ev.title}</span>
             <ExternalLink size={11} className="wiki-link-icon" aria-hidden="true" />
@@ -316,6 +319,9 @@ export function FeatureInspector({
           </button>
         )}
       </div>
+      {showEventBody && (
+        <p className="inspector-card-body inspector-event-body">{bodyText}</p>
+      )}
       <div className="inspector-card-meta">
         <span>{ev.source}</span>
         <span className="inspector-sep">·</span>

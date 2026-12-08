@@ -15,15 +15,22 @@ import type {
   SelectedFeature,
 } from './types/geo';
 import { DEFAULT_LAYERS, type LayerId, type LayerVisibility } from './types/layers';
+import type { Aircraft, AircraftClass } from './types/aircraft';
 import type { EventSeverity, WorldEvent } from './types/worldEvent';
 
 const MOBILE_BREAKPOINT_PX = 820;
 const EVENTS_POLL_INTERVAL_MS = 60_000;
+const AIRCRAFT_POLL_INTERVAL_MS = 30_000;
 const VALID_SEVERITIES: ReadonlySet<EventSeverity> = new Set([
   'low',
   'medium',
   'high',
   'critical',
+]);
+const VALID_AIRCRAFT_CLASSES: ReadonlySet<AircraftClass> = new Set([
+  'c2',
+  'tanker',
+  'other',
 ]);
 
 function parseEventsPayload(raw: unknown): WorldEvent[] | null {
@@ -190,6 +197,124 @@ async function fetchEventStream(
   }
 }
 
+function parseAircraftPayload(raw: unknown): Aircraft[] | null {
+  if (!Array.isArray(raw)) return null;
+
+  const valid: Aircraft[] = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const lat = obj.lat;
+    const lon = obj.lon;
+
+    if (
+      !id ||
+      typeof lat !== 'number' ||
+      typeof lon !== 'number' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      continue;
+    }
+
+    const rawClass =
+      typeof obj.class === 'string'
+        ? (obj.class.trim().toLowerCase() as AircraftClass)
+        : 'other';
+    const aircraftClass: AircraftClass = VALID_AIRCRAFT_CLASSES.has(rawClass)
+      ? rawClass
+      : 'other';
+
+    const onGround = Boolean(obj.onGround);
+    const altFt =
+      !onGround && typeof obj.altFt === 'number' && Number.isFinite(obj.altFt)
+        ? obj.altFt
+        : null;
+    const speedKt =
+      typeof obj.speedKt === 'number' && Number.isFinite(obj.speedKt)
+        ? obj.speedKt
+        : null;
+    const heading =
+      typeof obj.heading === 'number' && Number.isFinite(obj.heading)
+        ? obj.heading
+        : null;
+
+    const callsign =
+      typeof obj.callsign === 'string' && obj.callsign.trim().length > 0
+        ? obj.callsign.trim()
+        : null;
+    const type = typeof obj.type === 'string' ? obj.type.trim() : '';
+    const typeName = typeof obj.typeName === 'string' ? obj.typeName.trim() : '';
+    const reg =
+      typeof obj.reg === 'string' && obj.reg.trim().length > 0 ? obj.reg.trim() : null;
+
+    valid.push({
+      id,
+      callsign,
+      type,
+      typeName,
+      class: aircraftClass,
+      lat,
+      lon,
+      altFt,
+      onGround,
+      speedKt,
+      heading,
+      reg,
+    });
+  }
+
+  return valid;
+}
+
+function areAircraftEqual(a: Aircraft[], b: Aircraft[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id ||
+      x.callsign !== y.callsign ||
+      x.type !== y.type ||
+      x.typeName !== y.typeName ||
+      x.class !== y.class ||
+      x.lat !== y.lat ||
+      x.lon !== y.lon ||
+      x.altFt !== y.altFt ||
+      x.onGround !== y.onGround ||
+      x.speedKt !== y.speedKt ||
+      x.heading !== y.heading ||
+      x.reg !== y.reg
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function fetchAircraftStream(
+  url: string,
+  signal: AbortSignal
+): Promise<Aircraft[] | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-cache', signal });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (contentType.includes('text/html')) return null;
+
+    const raw: unknown = await res.json();
+    return parseAircraftPayload(raw);
+  } catch {
+    return null;
+  }
+}
+
 function getIsMobileViewport(): boolean {
   return typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT_PX;
 }
@@ -222,6 +347,8 @@ export default function App() {
   const [eventsUpdatedAt, setEventsUpdatedAt] = useState<number | null>(null);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const prevAlertIdsRef = useRef<Set<string>>(new Set());
+
+  const [aircraft, setAircraft] = useState<Aircraft[]>([]);
 
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`);
@@ -325,9 +452,50 @@ export default function App() {
     };
   }, []);
 
-  const handleToggleLayer = useCallback((id: LayerId) => {
-    setLayers((prev) => ({ ...prev, [id]: !prev[id] }));
-  }, []);
+  useEffect(() => {
+    if (!layers.militaryAir) return;
+
+    let active = true;
+    let controller: AbortController | null = null;
+    const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+    const planesUrl = `${base}/data/planes.json`;
+
+    const fetchPlanes = async () => {
+      controller?.abort();
+      controller = new AbortController();
+
+      const next = await fetchAircraftStream(planesUrl, controller.signal);
+      if (!active || next === null) return;
+
+      setAircraft((prev) => (areAircraftEqual(prev, next) ? prev : next));
+      setSelectedFeature((cur) => {
+        if (cur?.kind !== 'aircraft') return cur;
+        const updated = next.find((ac) => ac.id === cur.data.id);
+        return updated ? { kind: 'aircraft', data: updated } : cur;
+      });
+    };
+
+    void fetchPlanes();
+    const intervalId = window.setInterval(() => {
+      void fetchPlanes();
+    }, AIRCRAFT_POLL_INTERVAL_MS);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      controller?.abort();
+    };
+  }, [layers.militaryAir]);
+
+  const handleToggleLayer = useCallback(
+    (id: LayerId) => {
+      if (id === 'militaryAir' && layers.militaryAir) {
+        setSelectedFeature((cur) => (cur?.kind === 'aircraft' ? null : cur));
+      }
+      setLayers((prev) => ({ ...prev, [id]: !prev[id] }));
+    },
+    [layers.militaryAir]
+  );
 
   const handleToggleLayersOpen = useCallback(() => {
     setLayersOpen((prev) => {
@@ -448,6 +616,7 @@ export default function App() {
         data={data}
         layers={layers}
         events={events}
+        aircraft={aircraft}
         autoRotate={autoRotate}
         cameraTarget={cameraTarget}
         selectedFeature={selectedFeature}
@@ -477,6 +646,7 @@ export default function App() {
       <LayerPanel
         data={data}
         layers={layers}
+        aircraft={aircraft}
         isOpen={layersOpen}
         isMobile={isMobile}
         onToggleOpen={handleToggleLayersOpen}

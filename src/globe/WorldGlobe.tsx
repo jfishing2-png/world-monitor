@@ -9,6 +9,12 @@ import type {
   SelectedFeature,
 } from '../types/geo';
 import type { LayerVisibility } from '../types/layers';
+import {
+  getAircraftPointAltitude,
+  getAircraftPointColor,
+  getAircraftPointRadius,
+  type Aircraft,
+} from '../types/aircraft';
 import type { WorldEvent } from '../types/worldEvent';
 import {
   buildCapitalsGroup,
@@ -31,6 +37,7 @@ interface WorldGlobeProps {
   data: GeoDataset | null;
   layers: LayerVisibility;
   events: WorldEvent[];
+  aircraft: Aircraft[];
   autoRotate: boolean;
   cameraTarget: CameraTarget | null;
   selectedFeature: SelectedFeature | null;
@@ -61,10 +68,16 @@ function getFeatureId(feature: SelectedFeature | null): string | null {
   return feature.data.id;
 }
 
+function getFeatureKey(feature: SelectedFeature | null): string | null {
+  if (!feature) return null;
+  return `${feature.kind}:${feature.data.id}`;
+}
+
 export function WorldGlobe({
   data,
   layers,
   events,
+  aircraft,
   autoRotate,
   cameraTarget,
   selectedFeature,
@@ -83,11 +96,17 @@ export function WorldGlobe({
   const selectedFeatureRef = useRef<SelectedFeature | null>(selectedFeature);
 
   const hoveredCountryRef = useRef<CountryFeature | null>(null);
+  const hoveredCanvasMarkerRef = useRef<SelectedFeature | null>(null);
+  const hoveredAircraftRef = useRef<Aircraft | null>(null);
   const hoveredMarkerRef = useRef<SelectedFeature | null>(null);
+  const hoveredMarkerKeyRef = useRef<string | null>(null);
 
   const groupsRef = useRef<ManagedLayerGroups | null>(null);
   const eventsGroupRef = useRef<THREE.Group | null>(null);
   const precomputedRef = useRef<PrecomputedLabelData | null>(null);
+  const precomputedAircraftRef = useRef<
+    { item: Aircraft; vec: THREE.Vector3; normal: THREE.Vector3 }[]
+  >([]);
   const hitTargetsRef = useRef<ProjectedHitTarget[]>([]);
 
   const texturesRef = useRef<{
@@ -255,6 +274,68 @@ export function WorldGlobe({
       return best;
     };
 
+    const tmpAcVec = new THREE.Vector3();
+    const tmpAcDir = new THREE.Vector3();
+
+    const findHoveredAircraft = (clientX: number, clientY: number): Aircraft | null => {
+      if (!layersRef.current.militaryAir) return null;
+      const list = precomputedAircraftRef.current;
+      if (list.length === 0) return null;
+
+      const rect = container.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+      if (width === 0 || height === 0) return null;
+
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      const camera = globe.camera();
+      const camPos = camera.position;
+
+      let best: Aircraft | null = null;
+      let bestScore = Infinity;
+
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        tmpAcDir.subVectors(camPos, entry.vec).normalize();
+        if (entry.normal.dot(tmpAcDir) <= 0.08) continue;
+
+        tmpAcVec.copy(entry.vec).project(camera);
+        if (tmpAcVec.z > 1 || tmpAcVec.z < -1) continue;
+
+        const sx = (tmpAcVec.x * 0.5 + 0.5) * width;
+        const sy = (-tmpAcVec.y * 0.5 + 0.5) * height;
+        const hitR = entry.item.class === 'c2' ? 11 : 8.5;
+        const dx = px - sx;
+        const dy = py - sy;
+        if (Math.abs(dx) > hitR || Math.abs(dy) > hitR) continue;
+        const dist = Math.hypot(dx, dy);
+        if (dist > hitR) continue;
+
+        const score = entry.item.class === 'c2' ? dist * 0.75 : dist;
+        if (score < bestScore) {
+          bestScore = score;
+          best = entry.item;
+        }
+      }
+
+      return best;
+    };
+
+    const syncHoveredMarker = () => {
+      const effective: SelectedFeature | null =
+        hoveredCanvasMarkerRef.current ??
+        (layersRef.current.militaryAir && hoveredAircraftRef.current
+          ? { kind: 'aircraft', data: hoveredAircraftRef.current }
+          : null);
+      const nextKey = getFeatureKey(effective);
+      if (hoveredMarkerKeyRef.current !== nextKey) {
+        hoveredMarkerKeyRef.current = nextKey;
+        hoveredMarkerRef.current = effective;
+        callbacksRef.current.onHoverMarker(effective);
+      }
+    };
+
     globe
       .width(container.clientWidth)
       .height(container.clientHeight)
@@ -268,6 +349,15 @@ export function WorldGlobe({
       .polygonAltitude(0.003)
       .polygonSideColor(() => 'rgba(56, 189, 248, 0.08)')
       .polygonCapCurvatureResolution(4)
+      .pointsMerge(true)
+      .pointsTransitionDuration(0)
+      .pointResolution(8)
+      .pointLabel(() => '')
+      .pointLat((d) => (d as Aircraft).lat)
+      .pointLng((d) => (d as Aircraft).lon)
+      .pointColor((d) => getAircraftPointColor(d as Aircraft))
+      .pointAltitude((d) => getAircraftPointAltitude(d as Aircraft))
+      .pointRadius((d) => getAircraftPointRadius(d as Aircraft))
       .onPolygonHover((poly) => {
         if (!layersRef.current.countries) {
           if (hoveredCountryRef.current) {
@@ -287,6 +377,7 @@ export function WorldGlobe({
         if (performance.now() - lastDragTs < 160) return;
         if (performance.now() - lastMarkerSelectTs < 160) return;
         if (findHitTarget(event.clientX, event.clientY)) return;
+        if (findHoveredAircraft(event.clientX, event.clientY)) return;
 
         const feature = (poly as CountryFeature | null) ?? null;
         if (!feature) return;
@@ -344,13 +435,9 @@ export function WorldGlobe({
       const y = e.clientY - rect.top;
 
       const hit = findHitTarget(e.clientX, e.clientY);
-      const prevId = getFeatureId(hoveredMarkerRef.current);
-      const nextId = getFeatureId(hit ? hit.feature : null);
-
-      if (prevId !== nextId) {
-        hoveredMarkerRef.current = hit ? hit.feature : null;
-        callbacksRef.current.onHoverMarker(hoveredMarkerRef.current);
-      }
+      hoveredCanvasMarkerRef.current = hit ? hit.feature : null;
+      hoveredAircraftRef.current = hit ? null : findHoveredAircraft(e.clientX, e.clientY);
+      syncHoveredMarker();
 
       const isDragging =
         pointerDownPos !== null &&
@@ -358,10 +445,13 @@ export function WorldGlobe({
       const hasClickableCountry = Boolean(
         layersRef.current.countries && hoveredCountryRef.current
       );
+      const hasClickableAircraft = Boolean(
+        layersRef.current.militaryAir && hoveredAircraftRef.current
+      );
 
       container.style.cursor = isDragging
         ? 'grabbing'
-        : hit || hasClickableCountry
+        : hit || hasClickableAircraft || hasClickableCountry
           ? 'pointer'
           : 'grab';
 
@@ -379,10 +469,9 @@ export function WorldGlobe({
     };
 
     const handlePointerLeave = () => {
-      if (hoveredMarkerRef.current) {
-        hoveredMarkerRef.current = null;
-        callbacksRef.current.onHoverMarker(null);
-      }
+      hoveredCanvasMarkerRef.current = null;
+      hoveredAircraftRef.current = null;
+      syncHoveredMarker();
       const camDist = globe.camera().position.length();
       const alt = Math.max(0.05, (camDist - radius) / radius);
       callbacksRef.current.onCursorTelemetry(null, alt);
@@ -398,10 +487,15 @@ export function WorldGlobe({
       if (moved > 5) {
         lastDragTs = performance.now();
         const hitAfterDrag = findHitTarget(e.clientX, e.clientY);
+        const aircraftAfterDrag = hitAfterDrag
+          ? null
+          : findHoveredAircraft(e.clientX, e.clientY);
+        hoveredAircraftRef.current = aircraftAfterDrag;
         const hasCountry = Boolean(
           layersRef.current.countries && hoveredCountryRef.current
         );
-        container.style.cursor = hitAfterDrag || hasCountry ? 'pointer' : 'grab';
+        container.style.cursor =
+          hitAfterDrag || aircraftAfterDrag || hasCountry ? 'pointer' : 'grab';
         return; // Dragging the globe, not clicking
       }
 
@@ -425,6 +519,18 @@ export function WorldGlobe({
             950
           );
         }
+        return;
+      }
+
+      const hitAircraft = findHoveredAircraft(e.clientX, e.clientY);
+      if (hitAircraft) {
+        lastMarkerSelectTs = performance.now();
+        hoveredAircraftRef.current = hitAircraft;
+        syncHoveredMarker();
+        callbacksRef.current.onSelectFeature({
+          kind: 'aircraft',
+          data: hitAircraft,
+        });
       } else if (layersRef.current.countries && hoveredCountryRef.current) {
         callbacksRef.current.onSelectFeature({
           kind: 'country',
@@ -470,6 +576,15 @@ export function WorldGlobe({
       const overlay = canvasOverlayRef.current;
       const pre = precomputedRef.current;
       if (overlay && pre) {
+        const selectedAircraft =
+          selectedFeatureRef.current?.kind === 'aircraft'
+            ? selectedFeatureRef.current.data
+            : null;
+        const hoveredAircraft =
+          hoveredMarkerRef.current?.kind === 'aircraft'
+            ? hoveredMarkerRef.current.data
+            : null;
+
         hitTargetsRef.current = renderLabelsOverlay({
           canvas: overlay,
           camera: globe.camera(),
@@ -477,6 +592,8 @@ export function WorldGlobe({
           layers: layersRef.current,
           precomputed: pre,
           events: eventsRef.current,
+          selectedAircraft,
+          hoveredAircraft,
           getCoords: (lat, lng, alt) => globe.getCoords(lat, lng, alt),
           selectedId: getFeatureId(selectedFeatureRef.current),
           hoveredId: getFeatureId(hoveredMarkerRef.current),
@@ -687,6 +804,31 @@ export function WorldGlobe({
     scene.add(nextGroup);
     eventsGroupRef.current = nextGroup;
   }, [events]);
+
+  // 4b. Step 4: render military aircraft via globe.gl built-in points layer (merged into 1 draw call)
+  useEffect(() => {
+    const globe = globeRef.current;
+    if (!globe) return;
+
+    const visibleAircraft = layers.militaryAir ? aircraft : [];
+    globe.pointsData(visibleAircraft);
+
+    precomputedAircraftRef.current = visibleAircraft.map((item) => {
+      const c = globe.getCoords(item.lat, item.lon, getAircraftPointAltitude(item));
+      const vec = new THREE.Vector3(c.x, c.y, c.z);
+      const normal = vec.clone().normalize();
+      return { item, vec, normal };
+    });
+
+    if (!layers.militaryAir && hoveredAircraftRef.current) {
+      hoveredAircraftRef.current = null;
+      if (hoveredMarkerRef.current?.kind === 'aircraft') {
+        hoveredMarkerRef.current = null;
+        hoveredMarkerKeyRef.current = null;
+        callbacksRef.current.onHoverMarker(null);
+      }
+    }
+  }, [aircraft, layers.militaryAir]);
 
   // 5. Sync auto-rotate control
   useEffect(() => {

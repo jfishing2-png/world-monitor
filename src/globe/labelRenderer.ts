@@ -8,6 +8,11 @@ import type {
   SelectedFeature,
 } from '../types/geo';
 import type { LayerVisibility } from '../types/layers';
+import {
+  AIRCRAFT_CLASS_COLORS,
+  getAircraftPointAltitude,
+  type Aircraft,
+} from '../types/aircraft';
 import { SEVERITY_COLORS, type WorldEvent } from '../types/worldEvent';
 import { type CoordsResolver, smoothstep } from './geoMath';
 
@@ -178,6 +183,8 @@ export interface LabelRenderContext {
   layers: LayerVisibility;
   precomputed: PrecomputedLabelData;
   events: WorldEvent[];
+  selectedAircraft: Aircraft | null;
+  hoveredAircraft: Aircraft | null;
   getCoords: CoordsResolver;
   selectedId: string | null;
   hoveredId: string | null;
@@ -197,6 +204,8 @@ export function renderLabelsOverlay(
     layers,
     precomputed,
     events,
+    selectedAircraft,
+    hoveredAircraft,
     getCoords,
     selectedId,
     hoveredId,
@@ -252,6 +261,44 @@ export function renderLabelsOverlay(
     ctx.fillText(text, x, y);
     ctx.restore();
   };
+
+  // 0. ACTIVE AIRCRAFT HIGHLIGHT (reticle + callsign for selected/hovered plane only)
+  if (layers.militaryAir && (selectedAircraft || hoveredAircraft)) {
+    const activePlanes: { ac: Aircraft; isSelected: boolean }[] = [];
+    if (selectedAircraft) {
+      activePlanes.push({ ac: selectedAircraft, isSelected: true });
+    }
+    if (hoveredAircraft && hoveredAircraft.id !== selectedAircraft?.id) {
+      activePlanes.push({ ac: hoveredAircraft, isSelected: false });
+    }
+
+    const acFont = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
+    for (const { ac, isSelected } of activePlanes) {
+      const pre = makePrecomputed(ac.lat, ac.lon, getAircraftPointAltitude(ac), getCoords);
+      const proj = projectToScreen(pre, camera, camPos, width, height);
+      if (!proj.visible) continue;
+
+      const color = AIRCRAFT_CLASS_COLORS[ac.class] ?? AIRCRAFT_CLASS_COLORS.other;
+      const ringRadius = ac.class === 'c2' ? 9 : 7;
+
+      ctx.save();
+      ctx.globalAlpha = proj.alpha;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = isSelected ? 1.8 : 1.3;
+      ctx.beginPath();
+      ctx.arc(proj.x, proj.y, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const label = ac.callsign || ac.type || 'MIL';
+      ctx.font = acFont;
+      const tw = ctx.measureText(label).width;
+      const lx = proj.x + ringRadius + 5;
+      const ly = proj.y;
+      placed.push({ x1: lx - 3, y1: ly - 8, x2: lx + tw + 4, y2: ly + 8 });
+      drawText(label, lx, ly, acFont, color, proj.alpha, 3.4);
+    }
+  }
 
   // 1. WORLD EVENTS (Step 2 ready — highest visual priority)
   for (const ev of events) {

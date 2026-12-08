@@ -657,12 +657,84 @@ body,
   color: var(--text-muted);
 }
 
+.layer-count-inline {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .layer-desc {
   font-size: 10.5px;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Military aircraft 3-class legend inside Layers panel */
+.aircraft-legend {
+  list-style: none;
+  margin: 3px 0 4px 26px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: rgba(5, 9, 15, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.1);
+  border-radius: var(--radius-sm);
+  transition: opacity 150ms ease;
+}
+
+.aircraft-legend.is-off {
+  opacity: 0.45;
+}
+
+.aircraft-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.aircraft-legend-dot-wrap {
+  width: 11px;
+  height: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.aircraft-legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.aircraft-legend-dot.is-c2 {
+  width: 9.5px;
+  height: 9.5px;
+  box-shadow: 0 0 6px rgba(168, 85, 247, 0.55);
+}
+
+.aircraft-legend-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aircraft-legend-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 /* Toggle switch */
@@ -1160,6 +1232,34 @@ body,
 .tag-chokepoint {
   background: rgba(244, 63, 94, 0.22);
   color: #fda4af;
+}
+
+.inspector-tag-aircraft {
+  letter-spacing: 0.03em;
+}
+
+.inspector-aircraft-callsign {
+  font-family: var(--font-mono);
+  letter-spacing: 0.03em;
+}
+
+.inspector-aircraft-type {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.inspector-aircraft-code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(148, 163, 184, 0.14);
+  padding: 1px 5px;
+  border-radius: 3px;
 }
 
 .inspector-elev-badge {

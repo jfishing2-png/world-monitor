@@ -7,6 +7,7 @@ export type LayerId =
   | 'peaks'
   | 'elevationRelief'
   | 'chokepoints'
+  | 'militaryAir'
   | 'graticule';
 
 export type LayerVisibility = Record<LayerId, boolean>;
@@ -19,7 +20,17 @@ export interface LayerDefinition {
   description: string;
   group: LayerGroup;
   swatchColor: string;
-  swatchShape: 'polygon' | 'star' | 'dot' | 'line' | 'range' | 'triangle' | 'relief' | 'diamond' | 'grid';
+  swatchShape:
+    | 'polygon'
+    | 'star'
+    | 'dot'
+    | 'line'
+    | 'range'
+    | 'triangle'
+    | 'relief'
+    | 'diamond'
+    | 'aircraft'
+    | 'grid';
 }
 
 export const LAYER_DEFINITIONS: LayerDefinition[] = [
@@ -46,6 +57,14 @@ export const LAYER_DEFINITIONS: LayerDefinition[] = [
     group: 'political',
     swatchColor: '#7dd3fc',
     swatchShape: 'dot',
+  },
+  {
+    id: 'militaryAir',
+    label: 'Military Air',
+    description: 'Live military ADS-B (C2/ISR, tankers, air)',
+    group: 'strategic',
+    swatchColor: '#a855f7',
+    swatchShape: 'aircraft',
   },
   {
     id: 'chokepoints',
@@ -106,5 +125,6 @@ export const DEFAULT_LAYERS: LayerVisibility = {
   peaks: false,
   elevationRelief: false,
   chokepoints: true,
+  militaryAir: true,
   graticule: true,
 };

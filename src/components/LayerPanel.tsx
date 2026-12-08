@@ -10,6 +10,13 @@ import {
 } from 'lucide-react';
 import type { GeoDataset, SearchResult } from '../types/geo';
 import {
+  AIRCRAFT_CLASS_COLORS,
+  AIRCRAFT_CLASS_LABELS,
+  AIRCRAFT_CLASS_ORDER,
+  type Aircraft,
+  type AircraftClass,
+} from '../types/aircraft';
+import {
   getCityFallbackCandidates,
   getCountryFallbackCandidates,
   useVerifiedWikipediaUrl,
@@ -26,6 +33,7 @@ import { formatElevation, formatPopulation } from '../globe/geoMath';
 interface LayerPanelProps {
   data: GeoDataset | null;
   layers: LayerVisibility;
+  aircraft: Aircraft[];
   isOpen: boolean;
   isMobile: boolean;
   onToggleOpen: () => void;
@@ -63,6 +71,15 @@ function LayerSwatch({ shape, color }: { shape: LayerDefinition['swatchShape']; 
         <svg className="layer-swatch" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="6.4" fill="none" stroke={color} strokeOpacity="0.55" strokeWidth="1.1" />
           <polygon points="8,3 13,8 8,13 3,8" fill={color} />
+        </svg>
+      );
+    case 'aircraft':
+      return (
+        <svg className="layer-swatch" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 1.8 L9.3 6.1 L14 8.2 L14 9.7 L9.2 8.7 L9 12.2 L11.1 13.4 L11.1 14.4 L8 13.6 L4.9 14.4 L4.9 13.4 L7 12.2 L6.8 8.7 L2 9.7 L2 8.2 L6.7 6.1 Z"
+            fill={color}
+          />
         </svg>
       );
     case 'line':
@@ -163,6 +180,7 @@ function SearchResultWikiLink({ result }: { result: SearchResult }) {
 export function LayerPanel({
   data,
   layers,
+  aircraft,
   isOpen,
   isMobile,
   onToggleOpen,
@@ -271,6 +289,14 @@ export function LayerPanel({
       chokepoints: `${data.chokepoints.length}`,
     };
   }, [data]);
+
+  const aircraftClassCounts: Record<AircraftClass, number> = useMemo(() => {
+    const counts: Record<AircraftClass, number> = { c2: 0, tanker: 0, other: 0 };
+    for (const ac of aircraft) {
+      counts[ac.class] += 1;
+    }
+    return counts;
+  }, [aircraft]);
 
   const handleSelect = (res: SearchResult) => {
     onSelectSearchResult(res);
@@ -426,6 +452,7 @@ export function LayerPanel({
                 {items.map((layer) => {
                   const checked = layers[layer.id];
                   const count = layerCounts[layer.id];
+                  const isMilitaryAir = layer.id === 'militaryAir';
                   return (
                     <li key={layer.id}>
                       <button
@@ -439,8 +466,18 @@ export function LayerPanel({
                         <LayerSwatch shape={layer.swatchShape} color={layer.swatchColor} />
                         <div className="layer-meta">
                           <div className="layer-name-row">
-                            <span className="layer-name">{layer.label}</span>
-                            {count && <span className="layer-count">{count}</span>}
+                            <span className="layer-name">
+                              {layer.label}
+                              {isMilitaryAir && (
+                                <span className="layer-count-inline">
+                                  {' '}
+                                  ({aircraft.length.toLocaleString()})
+                                </span>
+                              )}
+                            </span>
+                            {!isMilitaryAir && count && (
+                              <span className="layer-count">{count}</span>
+                            )}
                           </div>
                           <span className="layer-desc">{layer.description}</span>
                         </div>
@@ -448,6 +485,30 @@ export function LayerPanel({
                           <span className="toggle-thumb" />
                         </span>
                       </button>
+
+                      {isMilitaryAir && (
+                        <ul
+                          className={`aircraft-legend ${checked ? '' : 'is-off'}`}
+                          aria-label="Military aircraft legend"
+                        >
+                          {AIRCRAFT_CLASS_ORDER.map((cls) => (
+                            <li key={cls} className="aircraft-legend-item">
+                              <span className="aircraft-legend-dot-wrap" aria-hidden="true">
+                                <span
+                                  className={`aircraft-legend-dot ${cls === 'c2' ? 'is-c2' : ''}`}
+                                  style={{ backgroundColor: AIRCRAFT_CLASS_COLORS[cls] }}
+                                />
+                              </span>
+                              <span className="aircraft-legend-label">
+                                {AIRCRAFT_CLASS_LABELS[cls]}
+                              </span>
+                              <span className="aircraft-legend-count">
+                                {aircraftClassCounts[cls].toLocaleString()}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   );
                 })}

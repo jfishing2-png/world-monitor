@@ -8,6 +8,10 @@ import {
   useVerifiedWikipediaUrl,
   type CountryWikipediaIndex,
 } from '../data/wikipedia';
+import {
+  AIRCRAFT_CLASS_COLORS,
+  AIRCRAFT_CLASS_LABELS,
+} from '../types/aircraft';
 import { SEVERITY_COLORS } from '../types/worldEvent';
 import {
   formatElevation,
@@ -141,7 +145,13 @@ export function FeatureInspector({
 
   if (!active) return null;
 
-  const isPinned = selectedFeature !== null && hoveredMarker === null;
+  const isSameAsSelected =
+    selectedFeature !== null &&
+    hoveredMarker !== null &&
+    hoveredMarker.kind === selectedFeature.kind &&
+    hoveredMarker.data.id === selectedFeature.data.id;
+  const isPinned =
+    selectedFeature !== null && (hoveredMarker === null || isSameAsSelected);
 
   if (active.kind === 'country') {
     const c = active.data;
@@ -271,6 +281,76 @@ export function FeatureInspector({
           <span className="inspector-mono">MIN WIDTH {cp.widthKm} km</span>
           <span className="inspector-sep">·</span>
           <span className="inspector-mono">{formatLatLon(cp.lat, cp.lon)}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (active.kind === 'aircraft') {
+    const ac = active.data;
+    const classColor = AIRCRAFT_CLASS_COLORS[ac.class] ?? AIRCRAFT_CLASS_COLORS.other;
+    const classLabel = AIRCRAFT_CLASS_LABELS[ac.class] ?? AIRCRAFT_CLASS_LABELS.other;
+    const callsignLabel = ac.callsign || 'No callsign';
+    const altLabel = ac.onGround
+      ? 'On ground'
+      : ac.altFt !== null
+        ? `${Math.round(ac.altFt).toLocaleString()} ft`
+        : '— ft';
+    const speedLabel =
+      ac.speedKt !== null ? `${Math.round(ac.speedKt).toLocaleString()} kt` : '— kt';
+    const headingLabel =
+      ac.heading !== null
+        ? `${Math.round(((ac.heading % 360) + 360) % 360)
+            .toString()
+            .padStart(3, '0')}°`
+        : '—°';
+    const hasTypeName = ac.typeName.length > 0;
+    const hasTypeCode = ac.type.length > 0;
+
+    return (
+      <div className="inspector-card inspector-card-wide" role="status" aria-live="polite">
+        <div className="inspector-card-head">
+          <span
+            className="inspector-tag inspector-tag-aircraft"
+            style={{ color: classColor, backgroundColor: `${classColor}26` }}
+          >
+            {classLabel}
+          </span>
+          <span className="inspector-card-title inspector-aircraft-callsign">
+            {callsignLabel}
+          </span>
+          {isPinned && (
+            <button
+              id="btn-close-inspector"
+              type="button"
+              className="inspector-close"
+              onClick={onClearSelection}
+              aria-label="Close inspector"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        {(hasTypeName || hasTypeCode) && (
+          <div className="inspector-aircraft-type">
+            {hasTypeName && <span>{ac.typeName}</span>}
+            {hasTypeCode && <span className="inspector-aircraft-code">{ac.type}</span>}
+          </div>
+        )}
+
+        <div className="inspector-card-meta">
+          <span className="inspector-mono">{altLabel}</span>
+          <span className="inspector-sep">·</span>
+          <span className="inspector-mono">{speedLabel}</span>
+          <span className="inspector-sep">·</span>
+          <span className="inspector-mono">HDG {headingLabel}</span>
+          {ac.reg && (
+            <>
+              <span className="inspector-sep">·</span>
+              <span className="inspector-mono">REG {ac.reg}</span>
+            </>
+          )}
         </div>
       </div>
     );

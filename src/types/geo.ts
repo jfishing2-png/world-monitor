@@ -1,4 +1,5 @@
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import type { Aircraft } from './aircraft';
 import type { WorldEvent } from './worldEvent';
 
 export interface CountryProperties {
@@ -102,7 +103,8 @@ export type SelectedFeature =
   | { kind: 'city'; data: CityPlace }
   | { kind: 'peak'; data: PeakPoint }
   | { kind: 'chokepoint'; data: Chokepoint }
-  | { kind: 'event'; data: WorldEvent };
+  | { kind: 'event'; data: WorldEvent }
+  | { kind: 'aircraft'; data: Aircraft };
 
 export interface CameraTarget {
   lat: number;
